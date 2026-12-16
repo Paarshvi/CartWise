@@ -1,5 +1,8 @@
+import glob
+from pathlib import Path
 import re
 import pandas as pd
+
 
 
 def normalize_text(text):
@@ -156,14 +159,45 @@ def normalize_products(df):
 
     return df
 
+def process_quickcommerce_files():
+    """Normalize standardized QuickCommerce CSV files."""
+
+    input_dir = Path("data/interim/quickcommerce")
+    output_dir = Path("data/processed/quickcommerce")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    input_files = list(input_dir.glob("*.csv"))
+
+    if not input_files:
+        print("No QuickCommerce CSV files found.")
+        return
+
+    for input_file in input_files:
+
+        print(f"\nProcessing: {input_file.name}")
+
+        df = pd.read_csv(input_file)
+
+        if not {"product_id", "platform", "product_name", "quantity"}.issubset(df.columns):
+            print("Skipping: Required columns are missing.")
+            continue
+
+        normalized_df = normalize_products(df)
+
+        output_file = output_dir / f"{input_file.stem}_normalized.csv"
+
+        normalized_df.to_csv(output_file, index=False)
+
+        print("Original products:", len(df))
+        print("Normalized products:", len(normalized_df))
+        print("Saved to:", output_file)
+
+
 
 if __name__ == "__main__":
 
-    import glob
-    import os
-
     input_files = glob.glob("data/raw/*.xlsx")
-
     all_data = []
 
     for input_file in input_files:
@@ -172,7 +206,6 @@ if __name__ == "__main__":
 
         df = pd.read_excel(input_file)
 
-        # Rename platform-specific columns
         df = df.rename(columns={
             "Product ID": "product_id",
             "Platform": "platform",
@@ -187,41 +220,28 @@ if __name__ == "__main__":
             "Deeplink": "deeplink"
         })
 
-        # Normalize
         normalized_df = normalize_products(df)
-
         all_data.append(normalized_df)
 
-        print(
-            f"Normalized {len(normalized_df)} products"
-        )
+        print(f"Normalized {len(normalized_df)} products")
 
-    # Combine all platforms
-    combined_df = pd.concat(
-        all_data,
-        ignore_index=True
-    )
+    if all_data:
 
-    print("\n===== COMBINED DATASET =====")
+        combined_df = pd.concat(all_data, ignore_index=True)
 
-    print("Total products:", len(combined_df))
+        print("\n===== COMBINED DATASET =====")
+        print("Total products:", len(combined_df))
 
-    print("\nProducts by platform:")
-    print(
-        combined_df["platform"].value_counts()
-    )
+        print("\nProducts by platform:")
+        print(combined_df["platform"].value_counts())
 
-    # Save combined dataset
-    output_file = (
-        "data/processed/"
-        "cartwise_normalized.csv"
-    )
+        output_file = Path("data/processed/cartwise_normalized.csv")
+        combined_df.to_csv(output_file, index=False)
 
-    combined_df.to_csv(
-        output_file,
-        index=False
-    )
+        print(f"\nSaved combined dataset to {output_file}")
 
-    print(
-        f"\nSaved combined dataset to {output_file}"
-    )
+    else:
+        print("\nNo Excel datasets found. Existing main dataset left untouched.")
+
+    print("\n===== QUICKCOMMERCE NORMALIZATION =====")
+    process_quickcommerce_files()

@@ -1,21 +1,47 @@
+
 import os
+import re
 import json
 import requests
 import pandas as pd
+
+from pathlib import Path
 from datetime import datetime
+
+
+# --------------------------------------------------
+# 1. PROJECT CONFIGURATION
+# --------------------------------------------------
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+load_env_path = PROJECT_ROOT / ".env"
+
 from dotenv import load_dotenv
-
-
-# Load .env
-load_dotenv()
+load_dotenv(load_env_path)
 
 API_KEY = os.getenv("QUICKCOMMERCE_API_KEY")
 
 API_URL = "https://api.quickcommerceapi.com/v1/search"
 
+RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw" / "quickcommerce"
+INTERIM_DATA_DIR = PROJECT_ROOT / "data" / "interim" / "quickcommerce"
+
+RAW_DATA_DIR.mkdir(parents=True, exist_ok=True)
+INTERIM_DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# --------------------------------------------------
+# 2. API SEARCH
+# --------------------------------------------------
 
 def search_products(query, latitude, longitude, pincode, platform):
     """Fetch products from the QuickCommerce API."""
+
+    if not API_KEY:
+        raise ValueError(
+            "API key not found. Check QUICKCOMMERCE_API_KEY in .env"
+        )
 
     headers = {
         "X-API-Key": API_KEY
@@ -25,71 +51,132 @@ def search_products(query, latitude, longitude, pincode, platform):
         "q": query,
         "lat": latitude,
         "lon": longitude,
-        "platform": platform,
-        "pincode": pincode
+        "platform": platform
     }
 
-    response = requests.get(
-        API_URL,
-        headers=headers,
-        params=params
-    )
+    if pincode:
+        params["pincode"] = pincode
 
-    response.raise_for_status()
+    try:
+        response = requests.get(
+            API_URL,
+            headers=headers,
+            params=params,
+            timeout=30
+        )
 
-    return response.json()
+        response.raise_for_status()
+        return response.json()
 
+    except requests.exceptions.Timeout:
+        raise RuntimeError("API request timed out.")
+
+    except requests.exceptions.HTTPError as error:
+        raise RuntimeError(
+            f"API returned an HTTP error: {error}"
+        )
+
+    except requests.exceptions.RequestException as error:
+        raise RuntimeError(
+            f"API connection failed: {error}"
+        )
+
+    except ValueError:
+        raise RuntimeError("API returned invalid JSON.")
+
+
+# --------------------------------------------------
+# 3. STANDARDIZE API RESPONSE
+# --------------------------------------------------
 
 def standardize_products(data, platform, pincode):
-    """Convert API response into CartWise's standard format."""
+    """Convert API products into CartWise's standard format."""
 
-    products = data["data"]["products"]
+    try:
+        products = data["data"]["products"]
+    except (KeyError, TypeError):
+        raise ValueError(
+            "Unexpected API response structure. "
+            "Could not find data.products."
+        )
+
+    if not isinstance(products, list):
+        raise ValueError("API products field is not a list.")
 
     standardized = []
 
+    collection_timestamp = datetime.now().isoformat()
+
     for product in products:
+        if not isinstance(product, dict):
+            continue
+
+        platform_info = product.get("platform") or {}
+
+        if not isinstance(platform_info, dict):
+            platform_info = {}
 
         standardized.append({
             "platform": platform,
             "pincode": pincode,
-            "product_id": product["id"],
-            "product_name": product["name"],
-            "brand": product["brand"],
-            "price": product["offer_price"],
-            "mrp": product["mrp"],
-            "quantity": product["quantity"],
-            "available": product["available"],
-            "inventory": product["inventory"],
-            "eta": product["platform"]["sla"],
-            "store_id": product["store_id"],
-            "timestamp": datetime.now().isoformat()
+            "product_id": product.get("id"),
+            "product_name": product.get("name"),
+            "brand": product.get("brand"),
+            "price": product.get("offer_price"),
+            "mrp": product.get("mrp"),
+            "quantity": product.get("quantity"),
+            "available": product.get("available"),
+            "inventory": product.get("inventory"),
+            "eta": platform_info.get("sla"),
+            "store_id": product.get("store_id"),
+            "timestamp": collection_timestamp
         })
 
     return standardized
 
 
+# --------------------------------------------------
+# 4. SAVE RAW API RESPONSE
+# --------------------------------------------------
+
+def save_raw_response(data, filename):
+    """Preserve the original API response as JSON."""
+
+    filepath = RAW_DATA_DIR / filename
+
+    with open(filepath, "w", encoding="utf-8") as file:
+        json.dump(data, file, indent=4, ensure_ascii=False)
+
+    print(f"Raw API response saved: {filepath}")
+
+
+# --------------------------------------------------
+# 5. SAVE STANDARDIZED DATA
+# --------------------------------------------------
+
 def save_products(products, filename):
-    """Save standardized products as CSV."""
+    """Save standardized listings as CSV."""
 
     df = pd.DataFrame(products)
 
-    df.to_csv(filename, index=False)
+    filepath = INTERIM_DATA_DIR / filename
 
-    print(f"Saved {len(df)} products to {filename}")
+    df.to_csv(filepath, index=False)
+
+    print(f"Saved {len(df)} products to {filepath}")
+
+    return df
 
 
-if __name__ == "__main__":
+# --------------------------------------------------
+# 6. REUSABLE COLLECTION FUNCTION
+# --------------------------------------------------
 
-    # Location
-    latitude = 28.715345
-    longitude = 77.108801
-    pincode = "110085"
+def collect_products(query, latitude, longitude, pincode, platform):
+    """Search, standardize and save products for one platform."""
 
-    # Search
-    query = "milk"
-    platform = "Zepto"
+    print(f"\nSearching {platform} for: {query}")
 
-    # Get API data
     data = search_products(
         query,
         latitude,
@@ -98,24 +185,62 @@ if __name__ == "__main__":
         platform
     )
 
-    # Standardize
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    safe_query = re.sub(r"[^a-zA-Z0-9]+", "_", query).strip("_")
+    safe_platform = re.sub(
+        r"[^a-zA-Z0-9]+", "_", platform
+    ).strip("_")
+
+    base_name = f"{safe_platform}_{safe_query}_{timestamp}"
+
+    save_raw_response(
+        data,
+        f"{base_name}.json"
+    )
+
     products = standardize_products(
         data,
         platform,
         pincode
     )
 
-    # Save
-    save_products(
-    products,
-    "data/processed/zepto_milk.csv"
-)
-
-    # Show result
-    print("\nFirst 5 standardized products:\n")
-
-    print(
-        pd.DataFrame(products)
-        .head()
-        .to_string(index=False)
+    df = save_products(
+        products,
+        f"{base_name}.csv"
     )
+
+    print(f"Products collected: {len(df)}")
+
+    return df
+
+
+# --------------------------------------------------
+# 7. TEST COLLECTION
+# --------------------------------------------------
+
+if __name__ == "__main__":
+
+    # Enter your existing location settings here.
+    latitude = None
+    longitude = None
+    pincode = "110085"
+
+    query = "milk"
+    platform = "Zepto"
+
+    if latitude is None or longitude is None:
+        raise ValueError(
+            "Set your latitude and longitude before running."
+        )
+
+    df = collect_products(
+        query,
+        latitude,
+        longitude,
+        pincode,
+        platform
+    )
+
+    print("\nFirst 5 collected products:\n")
+    print(df.head().to_string(index=False))
