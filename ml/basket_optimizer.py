@@ -33,9 +33,20 @@ def parse_eta(eta):
 
 def prepare_candidates(candidates):
 
-    df = pd.DataFrame(candidates).copy()
-
     required = ["platform", "product_name", "price"]
+
+    # Handle items with no eligible listings.
+    if not candidates:
+        return pd.DataFrame(columns=[
+            "platform",
+            "product_name",
+            "price",
+            "eta",
+            "available",
+            "eta_minutes"
+        ])
+
+    df = pd.DataFrame(candidates).copy()
 
     for column in required:
         if column not in df.columns:
@@ -79,13 +90,16 @@ def select_candidate(candidates, strategy):
     if strategy == "fastest":
 
         df = df.dropna(
-        subset=["price", "eta_minutes"]
-    )
+            subset=["price", "eta_minutes"]
+        )
 
         if df.empty:
             return None
 
-        return df.sort_values("eta_minutes").iloc[0]
+        return df.sort_values(
+            ["eta_minutes", "price"],
+            ascending=[True, True]
+        ).iloc[0]
 
     if strategy == "best_value":
 
@@ -94,12 +108,11 @@ def select_candidate(candidates, strategy):
         if df.empty:
             return None
 
-        # If ETA is unavailable for every candidate,
-        # fall back to price-only selection.
+        # If every ETA is unknown, use cheapest.
         if df["eta_minutes"].isna().all():
             return df.sort_values("price").iloc[0]
 
-        # Require known ETA for a fair price-time comparison.
+        # Only compare candidates with known ETAs.
         df = df.dropna(subset=["eta_minutes"])
 
         if df.empty:
@@ -127,11 +140,15 @@ def select_candidate(candidates, strategy):
             0.30 * df["eta_score"]
         )
 
-        return df.sort_values("value_score").iloc[0]
+        return df.sort_values(
+            ["value_score", "price", "eta_minutes"],
+            ascending=[True, True, True]
+        ).iloc[0]
 
     raise ValueError(
         "Strategy must be cheapest, fastest, or best_value."
     )
+
 
 
 # --------------------------------------------------
@@ -170,8 +187,19 @@ def optimize_basket(candidate_groups, strategy="cheapest"):
             "available": selected["available"],
             "deeplink": selected.get("deeplink")
         })
-
-    result_df = pd.DataFrame(selected_items)
+    result_df = pd.DataFrame(
+        selected_items,
+        columns=[
+            "basket_item",
+            "product_name",
+            "platform",
+            "price",
+            "eta",
+            "eta_minutes",
+            "available",
+            "deeplink"
+        ]
+    )
 
     total_price = (
         result_df["price"].sum()

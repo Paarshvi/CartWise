@@ -120,8 +120,28 @@ def quantity_match(row_1, row_2):
 
 def category_similarity(cat_1, subcat_1, cat_2, subcat_2):
 
-    text_1 = f"{cat_1} {subcat_1}".lower()
-    text_2 = f"{cat_2} {subcat_2}".lower()
+    def combine_categories(category, subcategory):
+        parts = []
+
+        for value in [category, subcategory]:
+            if pd.isna(value):
+                continue
+
+            value = str(value).strip().lower()
+
+            if value and value not in {
+                "nan", "none", "unknown", "uncategorized"
+            }:
+                parts.append(value)
+
+        return " ".join(parts)
+
+    text_1 = combine_categories(cat_1, subcat_1)
+    text_2 = combine_categories(cat_2, subcat_2)
+
+    # Missing category information gets a neutral score.
+    if not text_1 or not text_2:
+        return 0.5
 
     return fuzz.token_set_ratio(text_1, text_2) / 100
 

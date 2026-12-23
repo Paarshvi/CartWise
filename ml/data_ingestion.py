@@ -214,33 +214,83 @@ def collect_products(query, latitude, longitude, pincode, platform):
 
     return df
 
+# --------------------------------------------------
+# 7. MULTI-PLATFORM COLLECTION
+# --------------------------------------------------
+
+def collect_multiple_platforms(
+    query,
+    latitude,
+    longitude,
+    pincode,
+    platforms
+):
+    """Collect the same product query across multiple platforms."""
+
+    results = []
+
+    for platform in platforms:
+        try:
+            df = collect_products(
+                query=query,
+                latitude=latitude,
+                longitude=longitude,
+                pincode=pincode,
+                platform=platform
+            )
+
+            results.append(df)
+
+        except Exception as error:
+            print(f"Failed for {platform}: {error}")
+
+    if results:
+        combined = pd.concat(results, ignore_index=True)
+        print(f"\nTotal products collected: {len(combined)}")
+        return combined
+
+    print("\nNo products collected.")
+    return pd.DataFrame()
 
 # --------------------------------------------------
-# 7. TEST COLLECTION
+# 8. MULTI-PLATFORM TEST COLLECTION
 # --------------------------------------------------
 
 if __name__ == "__main__":
 
-    # Enter your existing location settings here.
-    latitude = None
-    longitude = None
-    pincode = "110085"
+    latitude = os.getenv("CARTWISE_LATITUDE")
+    longitude = os.getenv("CARTWISE_LONGITUDE")
 
-    query = "milk"
-    platform = "Zepto"
-
-    if latitude is None or longitude is None:
+    if not latitude or not longitude:
         raise ValueError(
-            "Set your latitude and longitude before running."
+            "Set CARTWISE_LATITUDE and CARTWISE_LONGITUDE in .env"
         )
 
-    df = collect_products(
-        query,
-        latitude,
-        longitude,
-        pincode,
-        platform
+    latitude = float(latitude)
+    longitude = float(longitude)
+
+    pincode = "110085"
+    query = "shampoo"
+
+    platforms = [
+        "BlinkIt",
+        "Zepto",
+        "Swiggy",
+        "BigBasket",
+        "DMart",
+        "JioMart",
+        "Minutes"
+    ]
+
+    combined_df = collect_multiple_platforms(
+        query=query,
+        latitude=latitude,
+        longitude=longitude,
+        pincode=pincode,
+        platforms=platforms
     )
 
-    print("\nFirst 5 collected products:\n")
-    print(df.head().to_string(index=False))
+    print("\nCollection summary:")
+    if not combined_df.empty:
+        print(combined_df.groupby("platform").size())
+        print("\nTotal products:", len(combined_df))

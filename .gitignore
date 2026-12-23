@@ -2,3 +2,18 @@
 __pycache__/
 *.py[cod]
 .DS_Store
+# Python virtual environment
+.venv/
+
+# IDE settings
+.vscode/
+
+# Node.js
+node_modules/
+
+# Environment files
+.env.*
+!.env.example
+
+# Python cache
+*.pyc

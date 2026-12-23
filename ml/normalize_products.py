@@ -2,7 +2,7 @@
 import glob
 from pathlib import Path
 import re
-import pandas as pdive
+import pandas as pd
 
 
 def normalize_text(text):
@@ -29,16 +29,14 @@ def normalize_text(text):
 
 
 def extract_quantity(text):
-    """Extract quantity, unit and pack count."""
+    """Extract standardized quantity, unit and pack count."""
 
     if pd.isna(text):
         return None, None, 1
 
     text = str(text).lower().strip()
 
-    # 1. Multipack quantities
-    # Examples: 2 x 250 ml, 3 x 500 ml, 2 x 1 l
-
+    # 1. Multipack quantities: 2 x 250 ml, 3 x 500 g
     match = re.search(
         r"(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(ml|l|g|kg)",
         text
@@ -52,18 +50,36 @@ def extract_quantity(text):
         if unit == "l":
             value *= 1000
             unit = "ml"
-
         elif unit == "kg":
             value *= 1000
             unit = "g"
 
         return value, unit, pack_count
 
-    # 2. Normal weight / volume quantities
-    # Examples: 500 ml, 1 l, 500 g, 5 kg
-
+    # 2. Pack containing a specified number of pieces
+    # Example: 1 pack (6 pcs)
     match = re.search(
-        r"(\d+(?:\.\d+)?)\s*(ml|l|g|kg)",
+        r"(?:\d+\s*)?pack\s*\(\s*(\d+(?:\.\d+)?)\s*"
+        r"(pc|pcs|piece|pieces)\s*\)",
+        text
+    )
+
+    if match:
+        return float(match.group(1)), "pcs", 1
+
+    # 3. Explicit pack of N
+    # Examples: Pack of: 1, Pack of 12
+    match = re.search(
+        r"pack\s+of\s*:?\s*(\d+(?:\.\d+)?)",
+        text
+    )
+
+    if match:
+        return float(match.group(1)), "pcs", 1
+
+    # 4. Weight and volume
+    match = re.search(
+        r"(\d+(?:\.\d+)?)\s*(ml|l|g|kg)\b",
         text
     )
 
@@ -74,18 +90,27 @@ def extract_quantity(text):
         if unit == "l":
             value *= 1000
             unit = "ml"
-
         elif unit == "kg":
             value *= 1000
             unit = "g"
 
         return value, unit, 1
 
-    # 3. Count-based quantities
-    # Examples: 15 sheets, 1 pc, 6 pcs, 1 set
-
+    # 5. Length: 9 mtr, 2 metres, 5 m
     match = re.search(
-        r"(\d+(?:\.\d+)?)\s*(pc|pcs|piece|pieces|sheet|sheets|set|sets)",
+        r"(\d+(?:\.\d+)?)\s*(mtr|meters?|metres?|m)\b",
+        text
+    )
+
+    if match:
+        return float(match.group(1)), "m", 1
+
+    # 6. Count-based quantities
+    match = re.search(
+        r"(\d+(?:\.\d+)?)\s*"
+        r"(pc|pcs|piece|pieces|sheet|sheets|set|sets|"
+        r"tab|tabs|tablet|tablets|battery|batteries|"
+        r"unit|units|u)\b",
         text
     )
 
@@ -93,71 +118,95 @@ def extract_quantity(text):
         value = float(match.group(1))
         unit = match.group(2)
 
+        if unit in {
+            "pc", "pcS", "piece", "pieces",
+            "battery", "batteries", "unit", "units", "u"
+        }:
+            unit = "pcs"
+        elif unit in {"tab", "tabS", "tablet", "tablets"}:
+            unit = "tabs"
+        elif unit in {"sheet", "sheets"}:
+            unit = "sheets"
+        elif unit in {"set", "sets"}:
+            unit = "sets"
+
         return value, unit, 1
 
+    # 7. Generic packs: 1 pack
+    match = re.search(
+        r"(\d+(?:\.\d+)?)\s*pack\b",
+        text
+    )
+
+    if match:
+        return float(match.group(1)), "pack", 1
+
     return None, None, 1
-
-
-
-
 def normalize_products(df):
     """Apply normalization to the product dataset."""
 
     df = df.copy()
 
-    # Normalize product names
+    # 1. Normalize product names
     df["normalized_name"] = (
-        df["product_name"]
-        .apply(normalize_text)
+        df["product_name"].apply(normalize_text)
     )
 
-    # Extract quantity information
-    quantities = df["quantity"].apply(
-        extract_quantity
-    )
+    # 2. Extract quantity from quantity field,
+    # falling back to product name if necessary.
+    def resolve_quantity(row):
 
-    df["quantity_value"] = quantities.apply(
-        lambda x: x[0]
-    )
+        field_result = extract_quantity(row.get("quantity"))
+        name_result = extract_quantity(row.get("product_name"))
 
-    df["quantity_unit"] = quantities.apply(
-        lambda x: x[1]
-    )
+        # Use product name if quantity field is missing or unparseable.
+        if field_result[0] is None:
+            return name_result
 
-    df["pack_count"] = quantities.apply(
-        lambda x: x[2]
-    )
-    df["quantity_type"] = df["quantity_unit"].apply(
-    lambda unit:
-        "volume" if unit == "ml"
-        else "weight" if unit == "g"
-        else "count" if unit in [
-            "pc",
-            "pcs",
-            "piece",
-            "pieces",
-            "sheet",
-            "sheets",
-            "set",
-            "sets"
-        ]
-        else None
-)
+        # Prefer specific quantities over generic pack/unit counts.
+        if (
+            field_result[0] == 1
+            and field_result[1] in {"pack", "pcs"}
+            and name_result[0] is not None
+            and not (
+                name_result[0] == 1
+                and name_result[1] in {"pack", "pcs"}
+            )
+        ):
+            return name_result
 
-    # Remove products without names
+        return field_result
+    quantities = df.apply(resolve_quantity, axis=1)
+
+    # 3. Store normalized quantity attributes
+    df["quantity_value"] = quantities.apply(lambda x: x[0])
+    df["quantity_unit"] = quantities.apply(lambda x: x[1])
+    df["pack_count"] = quantities.apply(lambda x: x[2])
+
+    # 4. Categorize quantity units
+    df["quantity_type"] = df["quantity_unit"].map({
+        "ml": "volume",
+        "g": "weight",
+        "m": "length",
+        "pcs": "count",
+        "tabs": "count",
+        "sheets": "count",
+        "sets": "count",
+        "pack": "count"
+    })
+
+    # 5. Remove products without names
     df = df[
         df["normalized_name"].str.len() > 0
     ]
 
-    # Remove duplicate product listings
+    # 6. Remove duplicate product listings
     df = df.drop_duplicates(
-        subset=[
-            "platform",
-            "product_id"
-        ]
+        subset=["platform", "product_id"]
     )
 
     return df
+
 
 def process_quickcommerce_files():
     """Normalize standardized QuickCommerce CSV files."""

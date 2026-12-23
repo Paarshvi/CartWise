@@ -1,0 +1,13 @@
+pandas==2.3.3
+python-dotenv==1.2.1
+rapidfuzz==3.13.0
+sentence-transformers==5.1.2
+scikit-learn==1.6.1
+requests==2.32.5
+openpyxl==3.1.5
+
+# Backend and database
+certifi==2026.11.20
+fastapi==0.168.3
+pymongo==4.20.3
+uvicorn==0.58.0
