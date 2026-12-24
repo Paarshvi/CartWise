@@ -161,30 +161,73 @@ def build_price_catalog():
             build_price_listing(row, source="main")
         )
 
-    # 2. QuickCommerce listings
-    for qc_df in quickcommerce_dfs:
 
-        for _, row in qc_df.iterrows():
-
-            listings.append(
-                build_price_listing(row, source="quickcommerce")
-            )
-
-    # 3. Manual catalogue
+    # 2. Prepare manual catalogue mappings
     if not manual_df.empty:
 
         manual_df = normalize_products(manual_df)
 
-        # These fields are optional in the manual catalogue.
         for column in ["category", "subcategory"]:
             if column not in manual_df.columns:
                 manual_df[column] = None
 
-        for _, row in manual_df.iterrows():
+    # Create lookup using platform + product_id
+    manual_lookup = {}
+
+    for _, row in manual_df.iterrows():
+
+        key = (
+            str(row.get("platform")).strip().lower(),
+            str(row.get("product_id")).strip()
+        )
+
+        manual_lookup[key] = row
+
+    matched_manual_ids = set()
+
+    # 3. Add QuickCommerce listings with canonical ID enrichment
+    for qc_df in quickcommerce_dfs:
+
+        for _, row in qc_df.iterrows():
+
+            listing = build_price_listing(
+                row,
+                source="quickcommerce"
+            )
+
+            key = (
+                str(row.get("platform")).strip().lower(),
+                str(row.get("product_id")).strip()
+            )
+
+            if key in manual_lookup:
+
+                manual_row = manual_lookup[key]
+
+                listing["canonical_product_id"] = (
+                    manual_row.get("canonical_product_id")
+                )
+
+                matched_manual_ids.add(key)
+
+            listings.append(listing)
+
+    # 4. Append only genuinely new manual listings
+    for _, row in manual_df.iterrows():
+
+        key = (
+            str(row.get("platform")).strip().lower(),
+            str(row.get("product_id")).strip()
+        )
+
+        if key not in matched_manual_ids:
 
             listings.append(
                 build_price_listing(row, source="manual")
             )
+
+
+    
 
     price_df = pd.DataFrame(listings)
 

@@ -1,8 +1,8 @@
-
 import pandas as pd
 
+from backend.app.database.connection import db
+
 from ml.price_engine import (
-    build_price_catalog,
     initialize_matcher,
     search_catalog_products,
     find_cross_platform_matches,
@@ -17,9 +17,62 @@ price_df = None
 matcher = None
 
 
+# Columns required by the existing hybrid matcher
+REQUIRED_COLUMNS = [
+    "normalized_name",
+    "brand",
+    "quantity_value",
+    "quantity_unit",
+    "pack_count",
+    "category",
+    "subcategory"
+]
+
+
+def load_catalog_from_mongodb():
+    """
+    Load retailer listings from MongoDB
+    and convert them into the DataFrame expected by the ML engine.
+    """
+
+    records = list(
+        db.product_listings.find(
+            {},
+            {"_id": 0}
+        )
+    )
+
+    if not records:
+        raise RuntimeError(
+            "No product listings found in MongoDB."
+        )
+
+    df = pd.DataFrame(records)
+
+    missing_columns = [
+        column
+        for column in REQUIRED_COLUMNS
+        if column not in df.columns
+    ]
+
+    if missing_columns:
+        raise ValueError(
+            f"MongoDB listings are missing required columns: "
+            f"{missing_columns}"
+        )
+
+    # Restore the zero-based positional index required
+    # by search, basket generation and cross-platform matching.
+    df = df.reset_index(drop=True)
+
+    print(f"Loaded {len(df)} listings from MongoDB.")
+
+    return df
+
+
 def initialize_ml_engine():
     """
-    Load the product catalogue and initialize
+    Load the MongoDB catalogue and initialize
     the hybrid matcher once when the API starts.
     """
 
@@ -28,9 +81,9 @@ def initialize_ml_engine():
     if matcher is not None:
         return
 
-    print("Loading CartWise product catalogue...")
+    print("\nLoading CartWise catalogue from MongoDB...")
 
-    price_df = build_price_catalog()
+    price_df = load_catalog_from_mongodb()
 
     print("Initializing CartWise ML matcher...")
 
@@ -43,7 +96,9 @@ def get_matcher():
     """Return the initialized matcher."""
 
     if matcher is None:
-        raise RuntimeError("ML engine has not been initialized.")
+        raise RuntimeError(
+            "ML engine has not been initialized."
+        )
 
     return matcher
 
@@ -63,7 +118,7 @@ def dataframe_to_records(df):
 
 
 def search_products(query, top_k=10):
-    """Search the product catalogue."""
+    """Search the MongoDB-backed product catalogue."""
 
     current_matcher = get_matcher()
 
@@ -84,11 +139,21 @@ def match_product(product_name, platform, min_score=0.70):
     df = current_matcher["df"]
 
     matching_products = df[
-        (df["product_name"].astype(str).str.strip().str.lower()
-         == product_name.strip().lower())
+        (
+            df["product_name"]
+            .astype(str)
+            .str.strip()
+            .str.lower()
+            == product_name.strip().lower()
+        )
         &
-        (df["platform"].astype(str).str.strip().str.lower()
-         == platform.strip().lower())
+        (
+            df["platform"]
+            .astype(str)
+            .str.strip()
+            .str.lower()
+            == platform.strip().lower()
+        )
     ]
 
     if matching_products.empty:
