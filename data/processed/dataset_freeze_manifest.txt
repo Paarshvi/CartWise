@@ -1,0 +1,34 @@
+CARTWISE DATA FREEZE
+
+
+
+data/interim/packsense_grocery_candidates.csv
+SHA256: 247765c4c1d327faf1010e3941b215a5fbe84242fae8393f732b06b7c4bfe24d
+DATA ROWS: 2224
+
+data/processed/canonical_products.csv
+SHA256: 49a7c81d153295687e7300cb3bb497ca543a60ee53142ded742a484b992b110c
+DATA ROWS: 2224
+
+data/processed/cartwise_normalized.csv
+SHA256: 3b279121ddedd2f98da654d279186b31d6f54b90453140f82d3275fe015b62c1
+DATA ROWS: 154
+
+data/processed/entity_matching_eval.csv
+SHA256: d93ddedced1e9884f5167e51220c41922fcacd838ac867e89e6f5e66c456dc8e
+DATA ROWS: 21
+
+data/processed/canonical_identity_registry.csv
+SHA256: 222a8a3d0e6c322b129cfd93746091d6c8bae424f172d2ebc1f95b89c4548d43
+DATA ROWS: 4408
+
+data/raw/manual_catalogue/products.csv
+SHA256: 1e2aa47625176d907c243169dd9d1920a37a56aab124d15f42c741886a8cb314
+DATA ROWS: 1
+
+config/data_sources/packsense_india.yaml
+SHA256: d97e9546c92e1a1554d5022cea89fbad25adc318e8852dc0bbe9e6afdc87db2a
+
+data/raw/external/india_products.csv
+SHA256: 8e1fc5fbca1618659acf7a26baa22bbabc6c6b6772a03ec04dbf2e830cfeaa70
+DATA ROWS: 25894

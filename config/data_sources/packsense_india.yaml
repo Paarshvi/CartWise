@@ -1,0 +1,52 @@
+
+source:
+  id: packsense_india
+  name: PackSense India
+  type: csv
+  record_type: canonical_product
+  path: data/interim/packsense_grocery_candidates.csv
+
+  metadata:
+    country: India
+    source_name: PackSense India
+    source_type: external_dataset
+
+  options:
+    encoding: utf-8
+    delimiter: ","
+    barcode_column_type: string
+
+  field_mapping:
+    barcode: code
+    product_name: product_name
+    brand: brands
+    quantity_value: product_quantity
+    quantity_unit: product_quantity_unit
+    pnns_groups_1: pnns_groups_1
+    pnns_groups_2: pnns_groups_2
+    nutrition_format: nutrition_format
+    nutrition_per: nutrition_per
+    energy_kcal: energy_kcal
+    proteins: proteins
+    carbohydrates: carbohydrates
+    sugars: sugars
+    fat: fat
+    saturated_fat: saturated_fat
+    fiber: fiber
+    salt: salt
+    sodium: sodium
+    nutriscore_grade: nutriscore_grade
+    nova_group: nova_group
+    environmental_score_grade: environmental_score_grade
+    categories_tags: categories_tags
+    labels_tags: labels_tags
+
+  validation:
+    required:
+      - product_name
+    optional:
+      - barcode
+      - brand
+      - quantity_value
+      - quantity_unit
+
